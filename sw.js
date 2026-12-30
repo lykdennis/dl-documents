@@ -1,6 +1,6 @@
 /* App shell cache：network-first，永遠拎最新版，離線先用 cache。
    Supabase API / Storage 回應（業務資料）永遠唔入 cache。 */
-var CACHE = 'dl-documents-v1.1.0';
+var CACHE = 'dl-documents-v1.1.1';
 var SHELL = [
   './', 'index.html', 'css/styles.css', 'config.js',
   'js/logic.js', 'js/pdf.js', 'js/data.js', 'js/app.js',
