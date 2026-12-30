@@ -4,7 +4,7 @@
   var L = window.DLLogic;
   var Data = window.DLData;
   var store = Data.store;
-  var VERSION = 'v1.1.4';
+  var VERSION = 'v1.1.5';
   var state = null;
   var view = { name: 'dashboard', params: {} };
   var editing = null;          // 正在編輯嘅草稿（clone）
@@ -614,6 +614,10 @@
       var cust = customerById(invoice.customerId);
       if (cust) applyCustomer(doc, cust);
       doc.customerId = invoice.customerId;
+      var src = invoice.snapshot || invoice.payload || {};
+      doc.payload.customerName = src.customerName || doc.payload.customerName || '';
+      doc.payload.contactName = src.contactName || doc.payload.contactName || '';
+      doc.payload.customerAddress = src.customerAddress || doc.payload.customerAddress || '';
       doc.payload.allocations = [{ invoiceId: invoice.id, amountCents: st.outstandingCents }];
       doc.payload.items = clone((invoice.snapshot || invoice.payload).items || []);
     });
