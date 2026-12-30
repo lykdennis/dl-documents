@@ -90,8 +90,8 @@ img.thumb { max-width: 160px; max-height: 90px; border: 1px solid #e5e5ea;
   font-size: 8.5em; font-weight: 800; color: rgba(255,59,48,.16);
   transform: rotate(-24deg); pointer-events: none; }
 .pdf-header-top { display: flex; gap: 7mm; align-items: flex-start; }
-.pdf-logo-wrap { width: 42mm; flex: none; min-height: 20mm; }
-.pdf-logo { display: block; width: 42mm; max-height: 30mm;
+.pdf-logo-wrap { flex: none; min-height: 5.6em; }
+.pdf-logo { display: block; height: 5.6em; width: auto; max-width: 38mm;
   object-fit: contain; object-position: left top; }
 .pdf-logo-fallback { font-weight: 800; font-size: 1.45em; line-height: 1.15; }
 .pdf-company { flex: 1; }
