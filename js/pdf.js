@@ -7,14 +7,14 @@
   'use strict';
   var L = root.DLLogic;
 
-  var PAGE_W = 210, PAGE_H = 297, MARGIN = 17;
-  var CONTENT_W = PAGE_W - MARGIN * 2;              // 176mm
-  var FIRST_HEADER_H = 82;                          // 第一頁頁首+客戶區
-  var CONT_HEADER_H = 26;                           // 續頁簡化頁首
-  var FOOTER_H = 16;
-  var TABLE_HEADER_H = 11;
-  var FIRST_CAP = PAGE_H - FIRST_HEADER_H - FOOTER_H - TABLE_HEADER_H;
-  var CONT_CAP = PAGE_H - CONT_HEADER_H - FOOTER_H - TABLE_HEADER_H;
+  var PAGE_W = 210, PAGE_H = 297, MARGIN = 15;
+  var CONTENT_W = PAGE_W - MARGIN * 2;              // 180mm
+  var PAD_TOP = 12, PAD_BOTTOM = 14;                // .pdf-page padding (mm)
+  var CONTENT_H = PAGE_H - PAD_TOP - PAD_BOTTOM;    // 271mm
+  var FOOTER_RESERVE = 6;                           // footer/Continued 預留
+  var BASE_FONT_PT = 10;
+  // Auto-fit：逐個縮放試，揀第一個入到一頁嘅；全部唔得就用最細嗰個分頁
+  var FIT_SCALES = [1, 0.95, 0.90, 0.85, 0.80];
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -91,9 +91,13 @@
     return html + '</div>';
   }
 
-  function signatureHtml(view) {
+  function signatureHtml(view, scale) {
     var c = view.company || {};
-    var blankMm = view.docType === 'quotation' ? 40 : 30;
+    scale = scale || 1;
+    // 簽名空白跟縮放縮，但有下限，唔好細到簽唔到名
+    var baseMm = view.docType === 'quotation' ? 40 : 30;
+    var minMm = view.docType === 'quotation' ? 30 : 22;
+    var blankMm = Math.max(minMm, Math.round(baseMm * scale * 10) / 10);
     var imgs = '';
     if (c.stampUrl) imgs += '<img class="pdf-stamp" src="' + esc(c.stampUrl) + '" alt="">';
     if (c.signatureUrl) imgs += '<img class="pdf-signature-img" src="' + esc(c.signatureUrl) + '" alt="">';
@@ -120,7 +124,7 @@
   }
 
   // 將 view 拆成 blocks（未量度高度）
-  function buildBlocks(view) {
+  function buildBlocks(view, scale) {
     var blocks = [];
     var multiAlloc = view.docType === 'receipt' && view.allocations && view.allocations.length > 1;
     if (multiAlloc) {
@@ -148,31 +152,40 @@
     } else if (view.docType === 'receipt') {
       blocks.push({ id: 'payment', kind: 'payment', html: paymentBlockHtml(view) });
     }
-    blocks.push({ id: 'signature', kind: 'signature', html: signatureHtml(view) });
+    blocks.push({ id: 'signature', kind: 'signature', html: signatureHtml(view, scale) });
     return blocks;
   }
 
-  function measureHeights(blocks) {
+  function makeProbe(scale) {
     var probe = document.createElement('div');
     probe.className = 'pdf-measure';
     probe.style.width = CONTENT_W + 'mm';
+    probe.style.fontSize = (BASE_FONT_PT * (scale || 1)) + 'pt';
     document.body.appendChild(probe);
+    return probe;
+  }
+
+  function measureHeights(blocks, scale) {
+    var probe = makeProbe(scale);
     var pxPerMm = 96 / 25.4;
     blocks.forEach(function (b) {
       probe.innerHTML = b.html;
-      b.height = probe.firstElementChild
-        ? probe.firstElementChild.getBoundingClientRect().height / pxPerMm
-        : 10;
+      var el = probe.firstElementChild;
+      if (!el) { b.height = 10; return; }
+      // rect 唔計 margin，要加返，唔好低估 clause/payment/signature 間距
+      var cs = window.getComputedStyle(el);
+      var margins = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+      b.height = (el.getBoundingClientRect().height + margins) / pxPerMm;
     });
     document.body.removeChild(probe);
     return blocks;
   }
 
   // 超高 block（長過一頁）按行拆細，唔截斷內容
-  function splitTallBlocks(blocks) {
+  function splitTallBlocks(blocks, scale, contCap) {
     var out = [];
     blocks.forEach(function (b) {
-      if (b.height <= CONT_CAP - 5 || b.kind === 'signature' || b.kind === 'total') {
+      if (b.height <= contCap - 5 || b.kind === 'signature' || b.kind === 'total') {
         out.push(b); return;
       }
       if (b.kind === 'clause' && b.clause) {
@@ -195,8 +208,8 @@
           pieces.forEach(function (piece) {
             chunk.push(piece);
             var trial = [{ html: clauseHtml({ title: b.clause.title, body: chunk.join('\n') }, b.clauseIndex) }];
-            measureHeights(trial);
-            if (trial[0].height > CONT_CAP - 10 && chunk.length > 1) {
+            measureHeights(trial, scale);
+            if (trial[0].height > contCap - 10 && chunk.length > 1) {
               chunk.pop(); flush(); chunk.push(piece);
             }
           });
@@ -221,7 +234,7 @@
       }
       out.push(b);
     });
-    return measureHeights(out);
+    return measureHeights(out, scale);
   }
 
   function firstHeaderHtml(view) {
@@ -291,42 +304,56 @@
 
   /* render(container, view)
      view 見 app.js buildPdfView。回傳頁數。 */
-  function measureHtmlHeight(html) {
-    var probe = document.createElement('div');
-    probe.className = 'pdf-measure';
-    probe.style.width = CONTENT_W + 'mm';
+  function measureHtmlHeight(html, scale) {
+    var probe = makeProbe(scale);
     probe.innerHTML = html;
-    document.body.appendChild(probe);
     var h = probe.getBoundingClientRect().height / (96 / 25.4);
     document.body.removeChild(probe);
     return h;
   }
 
-  function render(container, view) {
-    var blocks = splitTallBlocks(measureHeights(buildBlocks(view)));
-    // Remarks 標題高度計入第一段 clause，避免低估
+  // 用某個縮放量度全部 block + 頁首，計分頁。回傳 {scale, blocks, plan}
+  function planAtScale(view, scale) {
+    var contHeaderH = measureHtmlHeight(contHeaderHtml(view), scale);
+    var tableHeaderH = measureHtmlHeight(tableHeaderHtml(view), scale);
+    var contCap = Math.max(40, CONTENT_H - contHeaderH - tableHeaderH - FOOTER_RESERVE);
+    var blocks = splitTallBlocks(measureHeights(buildBlocks(view, scale), scale),
+                                 scale, contCap);
+    // Remarks 標題（margin 1em + 一行 1.4em）計入第一段 clause，避免低估
     var firstClause = blocks.find(function (b) { return b.kind === 'clause'; });
-    if (firstClause) firstClause.height += 9;
-    // 頁首高度實測（長公司地址/客戶地址都唔會爆版），再預留 footer + Continued 區
-    var firstHeaderH = Math.max(FIRST_HEADER_H, measureHtmlHeight(firstHeaderHtml(view)) + 14);
-    var contHeaderH = Math.max(CONT_HEADER_H, measureHtmlHeight(contHeaderHtml(view)) + 14);
-    var firstCap = PAGE_H - firstHeaderH - FOOTER_H - TABLE_HEADER_H - 8;
-    var contCap = PAGE_H - contHeaderH - FOOTER_H - TABLE_HEADER_H - 8;
-    var byId = {};
-    blocks.forEach(function (b) { byId[b.id] = b; });
+    if (firstClause) {
+      firstClause.height += 2.4 * BASE_FONT_PT * scale * 25.4 / 72;
+    }
+    var firstHeaderH = measureHtmlHeight(firstHeaderHtml(view), scale);
+    var firstCap = Math.max(40, CONTENT_H - firstHeaderH - tableHeaderH - FOOTER_RESERVE);
     var plan = L.planPages(
       blocks.map(function (b) { return { id: b.id, kind: b.kind, height: b.height }; }),
       firstCap, contCap);
+    return { scale: scale, blocks: blocks, plan: plan };
+  }
+
+  function render(container, view) {
+    // Auto-fit：由大至細試縮放，第一個入到一頁就用；全部唔得用最細分頁
+    var chosen = null;
+    for (var i = 0; i < FIT_SCALES.length; i++) {
+      chosen = planAtScale(view, FIT_SCALES[i]);
+      if (chosen.plan.length === 1) break;
+    }
+    var scale = chosen.scale;
+    var blocks = chosen.blocks;
+    var plan = chosen.plan;
+    var byId = {};
+    blocks.forEach(function (b) { byId[b.id] = b; });
     var totalPages = plan.length;
     var html = '';
     plan.forEach(function (pageIds, pageIdx) {
       var pageBlocks = pageIds.map(function (id) { return byId[id]; });
-      var hasItems = pageBlocks.some(function (b) { return b.kind === 'item'; });
       var hasClause = pageBlocks.some(function (b) { return b.kind === 'clause'; });
       var clauseStartedBefore = plan.slice(0, pageIdx).some(function (ids) {
         return ids.some(function (id) { return byId[id].kind === 'clause'; });
       });
-      html += '<section class="pdf-page">';
+      html += '<section class="pdf-page" style="font-size:' +
+        (BASE_FONT_PT * scale) + 'pt">';
       if (view.status === 'void') html += '<div class="pdf-void-watermark">VOID</div>';
       html += pageIdx === 0 ? firstHeaderHtml(view) : contHeaderHtml(view);
       var tableHeaderDone = false;
@@ -355,6 +382,8 @@
         '</footer></section>';
     });
     container.innerHTML = '<div class="pdf-pages">' + html + '</div>';
+    container.dataset.fitScale = String(scale);
+    container.dataset.pages = String(totalPages);
     fitPreview(container);
     return totalPages;
   }
