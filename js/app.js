@@ -4,7 +4,7 @@
   var L = window.DLLogic;
   var Data = window.DLData;
   var store = Data.store;
-  var VERSION = 'v1.1.0';
+  var VERSION = 'v1.1.1';
   var state = null;
   var view = { name: 'dashboard', params: {} };
   var editing = null;          // 正在編輯嘅草稿（clone）
