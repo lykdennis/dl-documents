@@ -4,7 +4,7 @@
   var L = window.DLLogic;
   var Data = window.DLData;
   var store = Data.store;
-  var VERSION = 'v1.1.1';
+  var VERSION = 'v1.1.2';
   var state = null;
   var view = { name: 'dashboard', params: {} };
   var editing = null;          // 正在編輯嘅草稿（clone）
@@ -955,6 +955,21 @@
     appEl.querySelectorAll('input, select, textarea').forEach(function (el) {
       el.addEventListener('input', function () { updateEditorTotals(); scheduleAutosave(); });
       el.addEventListener('change', function () { updateEditorTotals(); scheduleAutosave(); });
+    });
+    var dateEl = document.getElementById('ed-date');
+    if (dateEl) dateEl.addEventListener('change', function () {
+      if (!dateEl.value) return;
+      if (editing.docType === 'quotation') {
+        var validEl = document.getElementById('ed-valid');
+        if (validEl) validEl.value = L.addDaysIso(dateEl.value, state.settings.quotationValidityDays);
+      }
+      if (editing.docType === 'invoice') {
+        var dueEl = document.getElementById('ed-due');
+        var cust = customerById(editing.customerId);
+        var days = cust && cust.defaultDueDays != null ? cust.defaultDueDays : state.settings.invoiceDueDays;
+        if (dueEl) dueEl.value = L.addDaysIso(dateEl.value, days);
+      }
+      updateEditorTotals(); scheduleAutosave();
     });
     document.getElementById('ed-customer').addEventListener('change', function (e) {
       syncEditorFromDom();
