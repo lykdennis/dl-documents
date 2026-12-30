@@ -425,7 +425,8 @@
       doc_date: d.docDate || null, due_date: d.dueDate || null,
       valid_until: d.validUntil || null, customer_id: d.customerId || null,
       quotation_id: d.quotationId || null, total_cents: d.totalCents || 0,
-      payload: d.payload || {}, internal_notes: d.internalNotes || '' };
+      payload: d.payload || {}, internal_notes: d.internalNotes || '',
+      issue_key: d.issueKey || null };
   }
 
   var SupabaseStore = {
@@ -660,6 +661,7 @@
     },
     issue: function (doc) {
       var self = this;
+      if (!doc.issueKey) doc.issueKey = uuid();
       return this.saveDraft(doc, doc.updatedAt).catch(function (err) {
         // 如果草稿已經發出（重試），saveDraft 會 conflict；直接 call RPC 冪等回傳
         if (err.code === 'CONFLICT') return null;
