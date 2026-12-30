@@ -36,6 +36,74 @@
     };
   }
 
+
+  /* 上載 logo/簽名/印章前自動裁走四邊白邊/透明邊（canvas），
+     令圖片填滿版面個框，唔會因為原圖大白邊而出到好細。
+     任何一步失敗就用返原圖，唔阻上載。回傳 Promise<File|Blob>。 */
+  function trimImageFile(file) {
+    if (!file || !/^image\/(png|jpe?g|webp|bmp)$/i.test(file.type || '')) {
+      return Promise.resolve(file);
+    }
+    function loadBitmap() {
+      if (typeof createImageBitmap === 'function') return createImageBitmap(file);
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = function (e) { URL.revokeObjectURL(url); reject(e); };
+        img.src = url;
+      });
+    }
+    return loadBitmap().then(function (bmp) {
+      var w = bmp.width, h = bmp.height;
+      if (!w || !h) return file;
+      var MAX = 2400;
+      var k = Math.min(1, MAX / Math.max(w, h));
+      var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+      var canvas = document.createElement('canvas');
+      canvas.width = cw; canvas.height = ch;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, cw, ch);
+      if (bmp.close) bmp.close();
+      var data = ctx.getImageData(0, 0, cw, ch).data;
+      var minX = cw, minY = ch, maxX = -1, maxY = -1;
+      for (var y = 0; y < ch; y++) {
+        for (var x = 0; x < cw; x++) {
+          var i = (y * cw + x) * 4;
+          var a = data[i + 3];
+          var empty = a < 10 || (data[i] > 248 && data[i + 1] > 248 && data[i + 2] > 248);
+          if (!empty) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < 0) return file;               // 成張空白，唔裁
+      var pad = 4;
+      minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+      maxX = Math.min(cw - 1, maxX + pad); maxY = Math.min(ch - 1, maxY + pad);
+      var tw = maxX - minX + 1, th = maxY - minY + 1;
+      if (tw >= cw - 2 && th >= ch - 2 && k === 1) return file;  // 冇邊可裁
+      var out = document.createElement('canvas');
+      out.width = tw; out.height = th;
+      out.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+      return new Promise(function (resolve) {
+        out.toBlob(function (blob) {
+          if (!blob) { resolve(file); return; }
+          var name = (file.name || 'image').replace(/\.[^.]*$/, '') + '.png';
+          try {
+            resolve(new File([blob], name, { type: 'image/png' }));
+          } catch (e) {
+            blob.name = name;
+            resolve(blob);
+          }
+        }, 'image/png');
+      });
+    }).catch(function () { return file; });
+  }
+
   /* ================= Demo ================= */
   var DEMO_KEY = 'dl-documents-demo-v1';
   function demoSeed() {
@@ -268,7 +336,7 @@
     },
     uploadImage: function (kind, file) {
       var self = this;
-      return readAsDataUrl(file).then(function (dataUrl) {
+      return trimImageFile(file).then(readAsDataUrl).then(function (dataUrl) {
         if (dataUrl.length > 1500000) throw new Error('Demo 圖片太大，請用細過約 1MB 嘅圖');
         self.state.settings[kind + 'DataUrl'] = dataUrl;
         self.state.settings[kind + 'Path'] = 'demo-' + kind;
@@ -646,10 +714,14 @@
       });
     },
     uploadImage: function (kind, file) {
-      var ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
-      // 每次上載用新路徑，舊文件快照指住舊圖，唔會跟住變
-      var path = this.uid() + '/' + kind + '-' + uuid() + '.' + ext;
-      return this._uploadObject(path, file);
+      var self = this;
+      return trimImageFile(file).then(function (trimmed) {
+        var ext = ((trimmed.name || '').split('.').pop() || 'png')
+          .toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+        // 每次上載用新路徑，舊文件快照指住舊圖，唔會跟住變
+        var path = self.uid() + '/' + kind + '-' + uuid() + '.' + ext;
+        return self._uploadObject(path, trimmed);
+      });
     },
     resolveImageUrl: function (path) {
       if (!path) return Promise.resolve(null);
