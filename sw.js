@@ -1,6 +1,6 @@
 /* App shell cache：network-first，永遠拎最新版，離線先用 cache。
    Supabase API / Storage 回應（業務資料）永遠唔入 cache。 */
-var CACHE = 'dl-documents-v1.1.3';
+var CACHE = 'dl-documents-v1.1.4';
 var SHELL = [
   './', 'index.html', 'css/styles.css', 'config.js',
   'js/logic.js', 'js/pdf.js', 'js/data.js', 'js/app.js',
@@ -20,7 +20,7 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    fetch(e.request, { cache: 'no-cache' }).then(function (res) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
       return res;
